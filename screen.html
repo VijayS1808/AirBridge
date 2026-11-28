@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AirBridge screen</title>
+<style>body{font:17px system-ui;background:#eff8ff;color:#17374e;margin:0;padding:24px}main{max-width:1000px;margin:auto}h1{font-size:34px}button{padding:14px 22px;border:0;border-radius:12px;background:#087dcd;color:white;font:inherit;margin:6px;cursor:pointer}video{width:100%;max-height:70vh;background:#152334;border-radius:18px;margin-top:20px}p{line-height:1.6}#status{padding:16px;background:white;border-radius:12px}</style>
+<main><h1>AirBridge <small> / Live screen</small></h1><p id="help"></p><button id="start">Start</button><button id="stop">Stop</button><button id="full">Fullscreen</button><div id="status">Ready</div><video id="video" autoplay playsinline controls></video></main>
+<script>
+const host=location.pathname==='/host', token=location.hash.slice(1), video=document.querySelector('video'), status=document.querySelector('#status');
+history.replaceState(null,'',location.pathname); // keep the bearer token out of history and referrers
+let pc=null, stream=null, active=false, generation=0;
+document.querySelector('#help').textContent=host?'Choose a screen or window. Keep this tab open. Scan the viewer QR on your phone. Your browser will ask permission.':'Tap Connect to view the laptop screen. One viewer is supported per session.';
+document.querySelector('#start').textContent=host?'Choose screen & share':'Connect';
+async function api(path,data){let r=await fetch('/api/'+path,{method:data===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:data===undefined?undefined:JSON.stringify(data)});if(!r.ok)throw Error('Connection request failed ('+r.status+'). Restart sharing in AirBridge for a fresh QR.');return r.json()}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function gathered(p){const end=Date.now()+15000;while(p.iceGatheringState!=='complete'){if(p.signalingState==='closed')throw Error('Stopped');if(Date.now()>end)throw Error('Network discovery timed out. Try again.');await wait(100)}}
+function end(){generation++;active=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(pc)pc.close();pc=null;video.srcObject=null;document.querySelector('#start').disabled=false;status.textContent='Stopped';}
+document.querySelector('#stop').onclick=async()=>{end();if(host)try{await api('reset',{})}catch(e){status.textContent=e.message}};
+document.querySelector('#full').onclick=()=>video.requestFullscreen().catch(e=>status.textContent=e.message);
+document.querySelector('#start').onclick=async()=>{
+end();active=true;const current=generation;document.querySelector('#start').disabled=true;
+try{
+const peer=pc=new RTCPeerConnection({iceServers:[]});
+peer.onconnectionstatechange=()=>{if(current===generation)status.textContent='Connection: '+peer.connectionState+(peer.connectionState==='failed'?' — use the same Wi-Fi, disable AP isolation, then restart.':'')};
+if(host){
+if(!navigator.mediaDevices?.getDisplayMedia)throw Error('Screen capture unavailable. Open the localhost URL in Chrome or Firefox.');
+stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:30},audio:false});
+if(current!==generation){stream.getTracks().forEach(t=>t.stop());return}
+video.srcObject=stream;video.muted=true;stream.getTracks().forEach(t=>peer.addTrack(t,stream));stream.getVideoTracks()[0].onended=()=>document.querySelector('#stop').click();
+await api('reset',{});await peer.setLocalDescription(await peer.createOffer());await gathered(peer);if(current!==generation)return;
+await api('offer',peer.localDescription);status.textContent='Sharing ready. Connect from the phone.';
+while(active&&current===generation){const answer=await api('answer');if(answer){await peer.setRemoteDescription(answer);break}await wait(1000)}
+}else{
+peer.ontrack=e=>{video.srcObject=e.streams[0];video.play().catch(()=>{status.textContent='Tap the video play button.'})};
+status.textContent='Waiting for the laptop to choose a screen…';
+while(active&&current===generation){const offer=await api('offer');if(offer){await peer.setRemoteDescription(offer);await peer.setLocalDescription(await peer.createAnswer());await gathered(peer);if(current!==generation)return;await api('answer',peer.localDescription);break}await wait(1000)}
+}
+}catch(e){if(current===generation){end();status.textContent=e.message}}
+};
+let heartbeatBusy=false;
+setInterval(async()=>{if(!active||heartbeatBusy)return;heartbeatBusy=true;try{const r=await fetch('/api/state',{headers:{Authorization:'Bearer '+token},signal:AbortSignal.timeout(3000)});if(!r.ok)throw Error('Session closed')}catch(e){end();status.textContent='Session closed or laptop unreachable. Start a new session in AirBridge.'}finally{heartbeatBusy=false}},1000);
+window.addEventListener('pagehide',end);
+</script></html>

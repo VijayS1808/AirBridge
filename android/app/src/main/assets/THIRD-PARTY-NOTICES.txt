@@ -1,0 +1,19 @@
+AirBridge Android includes these open-source components:
+
+ZXing Android Embedded 4.3.0
+Copyright Journey Mobile, Inc. and contributors
+https://github.com/journeyapps/zxing-android-embedded
+Licensed under the Apache License, Version 2.0.
+
+ZXing core
+Copyright ZXing authors
+https://github.com/zxing/zxing
+Licensed under the Apache License, Version 2.0.
+
+AndroidX libraries (transitive dependencies)
+Copyright The Android Open Source Project
+https://developer.android.com/jetpack/androidx
+Licensed under the Apache License, Version 2.0.
+
+The Apache License is included in LICENSE-APACHE-2.0.txt.
+Original AirBridge source is MIT licensed; see the project's LICENSE file.
